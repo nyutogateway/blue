@@ -36,6 +36,19 @@ const ImageLayer = z.object({
   ...Box,
   assetId: z.string().uuid(),
   fit: z.enum(["cover", "contain", "none"]).default("cover"),
+  // Which part of the photo shows: zoom in around a focus point (0..1 of the photo box). Pixels are untouched.
+  frame: z
+    .object({ zoom: z.number().min(1).max(3), focusX: z.number().min(0).max(1), focusY: z.number().min(0).max(1) })
+    .optional(),
+  // Colour correction, deliberately small: matching light and tone is allowed, retouching a person is not.
+  adjust: z
+    .object({
+      brightness: z.number().min(-0.3).max(0.3).default(0),
+      contrast: z.number().min(-0.3).max(0.3).default(0),
+      saturation: z.number().min(-0.5).max(0.3).default(0),
+      warmth: z.number().min(-0.2).max(0.2).default(0),
+    })
+    .optional(),
   locks: z.array(LockKey).default([]),
   effects: z.array(Effect).default([]),
 });
@@ -129,6 +142,8 @@ const LOCK_FOR_PROP: Record<string, z.infer<typeof LockKey>> = {
   emphasis: "color",
   assetId: "asset",
   fit: "asset",
+  frame: "size",
+  adjust: "color",
 };
 const NEVER_EDITABLE = new Set(["id", "type", "locks"]);
 

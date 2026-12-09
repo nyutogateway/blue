@@ -28,6 +28,22 @@ export const THUMBNAIL_RUBRIC_V1 = {
   ] satisfies Criterion[],
 } as const;
 
+export const BANNER_RUBRIC_V1 = {
+  genre: "banner",
+  version: 1,
+  passScore: 80,
+  maxAutoRevisions: 2,
+  criteria: [
+    { key: "legibility", label: "可読性（スマホ表示サイズ）", points: 20, by: "machine", blocking: ["text_too_small"] },
+    { key: "message", label: "一目で何の広告か分かるか", points: 15, by: "ai", blocking: [] },
+    { key: "offer", label: "行動のきっかけ（条件・ボタン）", points: 15, by: "ai", blocking: ["claim_without_source", "unsupported_superlative"] },
+    { key: "brand", label: "ブランド整合性", points: 15, by: "machine+ai", blocking: ["unregistered_font", "banned_expression"] },
+    { key: "distinct", label: "競合との差別化", points: 10, by: "ai", blocking: [] },
+    { key: "ai_look", label: "AI感の有無", points: 15, by: "machine+ai", blocking: ["face_altered", "garbled_text"] },
+    { key: "technical", label: "技術品質", points: 10, by: "machine", blocking: ["under_platform_ui"] },
+  ] satisfies Criterion[],
+} as const;
+
 export const LP_RUBRIC_V1 = {
   genre: "lp",
   version: 1,
@@ -39,6 +55,22 @@ export const LP_RUBRIC_V1 = {
     { key: "proof", label: "根拠と信頼性", points: 15, by: "machine+ai", blocking: ["claim_without_source", "testimonial_without_consent", "unsupported_superlative"] },
     { key: "brand", label: "ブランド整合性", points: 15, by: "machine+ai", blocking: ["unregistered_font", "banned_expression"] },
     { key: "flow", label: "構成と読みやすさ", points: 10, by: "ai", blocking: [] },
+    { key: "ai_look", label: "AI感の有無", points: 15, by: "machine+ai", blocking: [] },
+    { key: "technical", label: "スマホ表示とアクセシビリティ", points: 10, by: "machine", blocking: ["low_contrast"] },
+  ] satisfies Criterion[],
+} as const;
+
+export const SITE_RUBRIC_V1 = {
+  genre: "site",
+  version: 1,
+  passScore: 80,
+  maxAutoRevisions: 2,
+  criteria: [
+    { key: "clarity", label: "トップで何の会社・店か分かるか", points: 20, by: "ai", blocking: [] },
+    { key: "navigation", label: "ページ構成と導線", points: 15, by: "machine+ai", blocking: ["missing_cta", "unsafe_link"] },
+    { key: "proof", label: "根拠と信頼性", points: 15, by: "machine+ai", blocking: ["claim_without_source", "testimonial_without_consent", "unsupported_superlative"] },
+    { key: "brand", label: "ブランド整合性", points: 15, by: "machine+ai", blocking: ["unregistered_font", "banned_expression"] },
+    { key: "content", label: "各ページの中身", points: 10, by: "ai", blocking: [] },
     { key: "ai_look", label: "AI感の有無", points: 15, by: "machine+ai", blocking: [] },
     { key: "technical", label: "スマホ表示とアクセシビリティ", points: 10, by: "machine", blocking: ["low_contrast"] },
   ] satisfies Criterion[],

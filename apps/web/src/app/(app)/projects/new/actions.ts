@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { BANNER_FORMATS } from "@bue/shared/formats";
 import { canWrite, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,7 +15,9 @@ const optionalText = z
 
 const NewProject = z.object({
   brandId: z.uuid("ブランドを選んでください"),
-  genre: z.enum(["youtube_thumbnail", "lp"]),
+  genre: z.enum(["youtube_thumbnail", "banner", "lp", "site"]),
+  formats: z.array(z.enum(BANNER_FORMATS.map((f) => f.id) as [string, ...string[]])).max(5),
+  pagesWanted: optionalText,
   offer: optionalText,
   ctaUrl: z
     .string()
@@ -45,10 +48,13 @@ export async function createProject(_prev: NewProjectState, form: FormData): Pro
   const session = await requireSession();
   if (!canWrite(session.role)) return { error: "閲覧者は案件を作成できません" };
 
-  const parsed = NewProject.safeParse({ offer: "", ctaUrl: "", ...Object.fromEntries(form) });
+  const parsed = NewProject.safeParse({ offer: "", ctaUrl: "", pagesWanted: "", videoTitle: "", ...Object.fromEntries(form), formats: form.getAll("formats") });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const p = parsed.data;
   if (p.genre === "lp" && !p.offer) return { error: "何を案内するページかを書いてください" };
+  if (p.genre === "banner" && !p.offer) return { error: "バナーで伝える内容を書いてください" };
+  if (p.genre === "banner" && !p.formats.length) return { error: "バナーのサイズを1つ以上選んでください" };
+  if (p.genre === "site" && !p.offer) return { error: "会社・お店について書いてください" };
 
   const supabase = await createClient();
   const { data: brand } = await supabase.from("brands").select("id, client_id").eq("id", p.brandId).maybeSingle();
@@ -80,7 +86,9 @@ export async function createProject(_prev: NewProjectState, form: FormData): Pro
     content: {
       objective: p.objective,
       target: p.target,
-      ...(p.genre === "lp" ? { offer: p.offer, ctaUrl: p.ctaUrl } : { videoTitle: p.videoTitle }),
+      ...(p.genre === "youtube_thumbnail" ? { videoTitle: p.videoTitle } : { offer: p.offer, ctaUrl: p.ctaUrl }),
+      ...(p.genre === "banner" ? { formats: p.formats } : {}),
+      ...(p.genre === "site" ? { pagesWanted: p.pagesWanted } : {}),
       competitorChannels: p.competitors?.split(/\s*\n\s*/).filter(Boolean) ?? [],
     },
   });

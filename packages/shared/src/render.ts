@@ -9,6 +9,8 @@ export interface RenderOptions {
   assetUrls?: Record<string, string>;
   /** Draw YouTube's duration badge so the reviewer sees what it covers. */
   showBadge?: boolean;
+  /** Shade the bands a platform covers with its own UI (e.g. Stories), so the reviewer sees them. */
+  unsafe?: { top: number; bottom: number };
   /** Outline these layers (e.g. those named in a review issue). */
   highlight?: string[];
   title?: string;
@@ -24,7 +26,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const n = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
 
 export function renderSceneSvg(scene: Scene, opts: RenderOptions = {}): string {
-  const { assetUrls = {}, showBadge = false, highlight = [], title, css, width } = opts;
+  const { assetUrls = {}, showBadge = false, unsafe, highlight = [], title, css, width } = opts;
   const { w, h, background } = scene.canvas;
   const marks = new Set(highlight);
   const out: string[] = [];
@@ -42,6 +44,9 @@ export function renderSceneSvg(scene: Scene, opts: RenderOptions = {}): string {
       );
     });
   }
+  for (const l of scene.layers) {
+    if (l.type === "image" && l.adjust) out.push(adjustFilter(`${l.id}-adjust`, l.adjust));
+  }
   out.push("</defs>");
 
   if ("color" in background) out.push(`<rect width="${w}" height="${h}" fill="${background.color}"/>`);
@@ -54,6 +59,9 @@ export function renderSceneSvg(scene: Scene, opts: RenderOptions = {}): string {
     out.push(`<rect x="${n(l.x)}" y="${n(l.y)}" width="${n(l.w)}" height="${n(l.h)}" fill="none" stroke="#E5484D" stroke-width="6" stroke-dasharray="18 10"/>`);
   }
   if (showBadge) out.push(durationBadge(w, h));
+  if (unsafe) {
+    out.push(`<g aria-hidden="true" fill="#000" opacity="0.35"><rect width="${w}" height="${unsafe.top}"/><rect y="${h - unsafe.bottom}" width="${w}" height="${unsafe.bottom}"/></g>`);
+  }
   out.push("</svg>");
   return out.join("");
 }
@@ -70,18 +78,53 @@ function layerNode(l: Layer, assetUrls: Record<string, string>): string {
     .filter(Boolean)
     .join(" ");
   let body = "";
-  if (l.type === "image") body = assetImage(assetUrls[l.assetId], l.x, l.y, l.w, l.h, l.fit, "写真");
+  if (l.type === "image") body = imageLayerNode(l, assetUrls[l.assetId]);
   else if (l.type === "shape") body = shapeNode(l);
   else body = textNode(l);
   return `<g ${attrs}>${body}</g>`;
 }
 
-function assetImage(url: string | undefined, x: number, y: number, w: number, h: number, fit: "cover" | "contain" | "none", label: string): string {
+/** SVG can only align a cropped image to its start, middle or end, so the focus point picks the nearest of the three. */
+function align(focus: number, axis: "x" | "Y"): string {
+  const end = focus < 1 / 3 ? "Min" : focus > 2 / 3 ? "Max" : "Mid";
+  return `${axis}${end}`;
+}
+
+function assetImage(url: string | undefined, x: number, y: number, w: number, h: number, fit: "cover" | "contain" | "none", label: string, focus?: { focusX: number; focusY: number }): string {
   if (!url) {
     return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#C9C6C0"/><text x="${n(x + w / 2)}" y="${n(y + h / 2)}" text-anchor="middle" dominant-baseline="middle" font-size="${n(Math.min(w, h) / 8)}" fill="#6B6862" font-family='${FALLBACK_FONTS}'>${label}</text>`;
   }
-  const par = fit === "cover" ? "xMidYMid slice" : fit === "contain" ? "xMidYMid meet" : "none";
+  const at = focus ? `${align(focus.focusX, "x")}${align(focus.focusY, "Y")}` : "xMidYMid";
+  const par = fit === "cover" ? `${at} slice` : fit === "contain" ? "xMidYMid meet" : "none";
   return `<image href="${esc(url)}" x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" preserveAspectRatio="${par}"/>`;
+}
+
+type ImageLayer = Extract<Layer, { type: "image" }>;
+
+/** A photo, optionally zoomed around a focus point and colour-corrected. Clipped to its box; source pixels unchanged. */
+function imageLayerNode(l: ImageLayer, url: string | undefined): string {
+  const filter = l.adjust && url ? ` filter="url(#${l.id}-adjust)"` : "";
+  if (!l.frame || l.frame.zoom === 1 || !url) {
+    const img = assetImage(url, l.x, l.y, l.w, l.h, l.fit, "写真", l.frame);
+    return filter ? img.replace("<image ", `<image${filter} `) : img;
+  }
+  const { zoom, focusX, focusY } = l.frame;
+  const w = l.w * zoom;
+  const h = l.h * zoom;
+  const x = l.x - (w - l.w) * focusX;
+  const y = l.y - (h - l.h) * focusY;
+  const img = assetImage(url, x, y, w, h, l.fit, "写真", l.frame).replace("<image ", `<image${filter} `);
+  return `<clipPath id="${l.id}-clip"><rect x="${n(l.x)}" y="${n(l.y)}" width="${n(l.w)}" height="${n(l.h)}"/></clipPath><g clip-path="url(#${l.id}-clip)">${img}</g>`;
+}
+
+/** Brightness, contrast, saturation and warmth as one SVG filter (linear, so it stays a correction). */
+function adjustFilter(id: string, a: NonNullable<ImageLayer["adjust"]>): string {
+  const slope = 1 + a.contrast;
+  const intercept = a.brightness + (1 - slope) / 2;
+  const sat = 1 + a.saturation;
+  const r = 1 + a.warmth;
+  const b = 1 - a.warmth;
+  return `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="saturate" values="${n(sat)}"/><feComponentTransfer><feFuncR type="linear" slope="${n(slope * r)}" intercept="${n(intercept)}"/><feFuncG type="linear" slope="${n(slope)}" intercept="${n(intercept)}"/><feFuncB type="linear" slope="${n(slope * b)}" intercept="${n(intercept)}"/></feComponentTransfer></filter>`;
 }
 
 function shapeNode(l: Extract<Layer, { type: "shape" }>): string {

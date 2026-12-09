@@ -15,9 +15,15 @@ const METRICS = {
     ["conversions", "申込数"],
     ["views", "訪問数"],
   ],
+  banner: [
+    ["ctr", "クリック率（%）"],
+    ["impressions", "表示回数"],
+    ["cvr", "申込率（%）"],
+    ["conversions", "申込数"],
+  ],
 } as const;
 
-export function OutcomeForm({ projectId, versionId, kind }: { projectId: string; versionId: string; kind: "thumbnail" | "lp" }) {
+export function OutcomeForm({ projectId, versionId, kind }: { projectId: string; versionId: string; kind: "thumbnail" | "lp" | "banner" }) {
   const [state, action, pending] = useActionState<DecisionState, FormData>(recordOutcome, {});
   return (
     <form action={action} className="stack compact-form" key={state.ok}>
@@ -39,7 +45,7 @@ export function OutcomeForm({ projectId, versionId, kind }: { projectId: string;
       </div>
       <label>
         メモ
-        <input name="note" maxLength={300} placeholder={kind === "lp" ? "例：Meta広告 日予算5,000円" : "例：公開後7日間。YouTube Studioの数字"} />
+        <input name="note" maxLength={300} placeholder={kind !== "thumbnail" ? "例：Meta広告 日予算5,000円" : "例：公開後7日間。YouTube Studioの数字"} />
       </label>
       {state.error && <p className="error" role="alert">{state.error}</p>}
       {state.ok && <p className="ok" role="status">{state.ok}</p>}

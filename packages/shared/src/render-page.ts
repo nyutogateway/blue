@@ -1,6 +1,6 @@
 // Draws a page document as one static HTML file: no script, no external requests except the page's own images.
 // Plain, typographic layout: hierarchy comes from size, weight and space, not from gradients, glow or card stacks.
-import type { Page, Section } from "./page.ts";
+import type { Page, Section, Theme } from "./page.ts";
 
 export interface PageRenderOptions {
   assetUrls?: Record<string, string>;
@@ -8,6 +8,10 @@ export interface PageRenderOptions {
   fontHead?: string;
   /** Outline these sections (e.g. those named in a review issue). */
   highlight?: string[];
+  /** Turns a page:<slug> link into a URL. Default: "#" (a single page has no other pages). */
+  resolveHref?: (href: string) => string;
+  /** Site header and footer, for pages of a multi-page site. */
+  chrome?: { siteName: string; homeHref: string; nav: { label: string; href: string; current: boolean }[]; footer: string };
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -15,7 +19,13 @@ const para = (s: string) => esc(s).replace(/\n/g, "<br>");
 const font = (f: string) => `"${esc(f)}", "Noto Sans JP", "Hiragino Sans", sans-serif`;
 
 export function renderPageHtml(page: Page, opts: PageRenderOptions = {}): string {
-  const { assetUrls = {}, fontHead = "", highlight = [] } = opts;
+  return renderDocumentHtml(page, opts);
+}
+
+/** Renders one page: its meta, theme and sections, with an optional site header and footer. */
+export function renderDocumentHtml(page: { meta: Page["meta"]; theme: Theme; sections: Section[] }, opts: PageRenderOptions = {}): string {
+  const { assetUrls = {}, fontHead = "", highlight = [], chrome } = opts;
+  const resolve = opts.resolveHref ?? ((h: string) => (h.startsWith("page:") ? "#" : h));
   const t = page.theme;
   const marks = new Set(highlight);
   const img = (assetId: string | undefined, alt: string, cls: string) =>
@@ -25,7 +35,7 @@ export function renderPageHtml(page: Page, opts: PageRenderOptions = {}): string
     .map((s, i) => {
       const alt = i > 0 && i % 2 === 0 ? " alt" : "";
       const mark = marks.has(s.id) ? " marked" : "";
-      return `<section id="${s.id}" class="s-${s.type}${alt}${mark}" data-section="${s.id}"><div class="wrap">${sectionHtml(s, img)}</div></section>`;
+      return `<section id="${s.id}" class="s-${s.type}${alt}${mark}" data-section="${s.id}"><div class="wrap">${sectionHtml(s, img, resolve)}</div></section>`;
     })
     .join("\n");
 
@@ -41,11 +51,11 @@ ${fontHead}
 :root{--bg:${t.background};--text:${t.text};--muted:${t.muted};--accent:${t.accent};--on-accent:${t.accentText};--surface:${t.surface}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font-family:${font(t.bodyFont)};font-size:16px;line-height:1.8;font-feature-settings:"palt" 0}
-h1,h2,h3{font-family:${font(t.headingFont)};line-height:1.35;margin:0;letter-spacing:.01em}
+body{margin:0;background:var(--bg);color:var(--text);font-family:${font(t.bodyFont)};font-size:16px;line-height:1.8;font-feature-settings:"palt" 0;font-synthesis:none}
+h1,h2{font-family:${font(t.headingFont)};line-height:1.35;margin:0;letter-spacing:.01em}
 h1{font-size:clamp(30px,6.4vw,56px);font-weight:900}
 h2{font-size:clamp(24px,4.2vw,36px);font-weight:900;margin-bottom:28px}
-h3{font-size:19px;font-weight:700;margin-bottom:6px}
+h3{font-family:${font(t.bodyFont)};font-size:19px;font-weight:700;line-height:1.5;margin:0 0 6px}
 p{margin:0}
 section{padding:72px 20px}
 section.alt{background:var(--surface)}
@@ -79,18 +89,38 @@ dl.faq dd{margin:4px 0 0}
 .s-cta{text-align:center}
 .s-cta .body{margin-top:12px}
 .placeholder{background:#C9C6C0;color:#6B6862;display:grid;place-items:center;aspect-ratio:4/3}
+.site-head{border-bottom:1px solid color-mix(in srgb,var(--text) 14%,transparent);background:var(--bg)}
+.site-head .wrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px;padding:14px 20px;max-width:1000px}
+.site-name{font-family:${font(t.headingFont)};font-weight:900;font-size:18px;color:var(--text);text-decoration:none}
+.site-nav{display:flex;gap:4px 20px;flex-wrap:wrap;font-size:15px}
+.site-nav a{color:var(--text);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.site-nav a[aria-current=page]{border-bottom-color:var(--accent);font-weight:700}
+.site-foot{padding:40px 20px;font-size:13px;color:var(--muted);border-top:1px solid color-mix(in srgb,var(--text) 14%,transparent)}
+.site-foot .wrap{display:grid;gap:12px}
+.site-foot nav{display:flex;flex-wrap:wrap;gap:4px 20px}
+.site-foot a{color:var(--muted)}
 </style>
 </head>
 <body>
+${chrome ? siteHeader(chrome) : ""}
 ${body}
+${chrome ? siteFooter(chrome) : ""}
 </body>
 </html>`;
 }
 
-function sectionHtml(s: Section, img: (id: string | undefined, alt: string, cls: string) => string): string {
+function siteHeader(c: NonNullable<PageRenderOptions["chrome"]>): string {
+  return `<header class="site-head"><div class="wrap"><a class="site-name" href="${esc(c.homeHref)}">${esc(c.siteName)}</a><nav class="site-nav" aria-label="サイト内">${c.nav.map((n) => `<a href="${esc(n.href)}"${n.current ? ' aria-current="page"' : ""}>${esc(n.label)}</a>`).join("")}</nav></div></header>`;
+}
+
+function siteFooter(c: NonNullable<PageRenderOptions["chrome"]>): string {
+  return `<footer class="site-foot"><div class="wrap"><nav aria-label="フッター">${c.nav.map((n) => `<a href="${esc(n.href)}">${esc(n.label)}</a>`).join("")}</nav><p>${para(c.footer)}</p></div></footer>`;
+}
+
+function sectionHtml(s: Section, img: (id: string | undefined, alt: string, cls: string) => string, href: (h: string) => string): string {
   switch (s.type) {
     case "hero":
-      return `<div class="wrap${s.imageAssetId ? " has-img" : ""}" style="padding:0"><div>${s.eyebrow ? `<p class="eyebrow">${esc(s.eyebrow)}</p>` : ""}<h1>${para(s.headline)}</h1><p class="sub">${para(s.sub)}</p><a class="btn" href="${esc(s.cta.href)}">${esc(s.cta.label)}</a>${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}</div>${img(s.imageAssetId, s.headline, "hero-img")}</div>`;
+      return `<div class="wrap${s.imageAssetId ? " has-img" : ""}" style="padding:0"><div>${s.eyebrow ? `<p class="eyebrow">${esc(s.eyebrow)}</p>` : ""}<h1>${para(s.headline)}</h1><p class="sub">${para(s.sub)}</p><a class="btn" href="${esc(href(s.cta.href))}">${esc(s.cta.label)}</a>${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}</div>${img(s.imageAssetId, s.headline, "hero-img")}</div>`;
     case "problem":
       return `<h2>${esc(s.heading)}</h2><ul class="plain">${s.items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
     case "features":
@@ -106,7 +136,7 @@ function sectionHtml(s: Section, img: (id: string | undefined, alt: string, cls:
     case "text":
       return `<h2>${esc(s.heading)}</h2><p>${para(s.body)}</p>`;
     case "cta":
-      return `<h2>${esc(s.heading)}</h2>${s.body ? `<p class="body">${para(s.body)}</p>` : ""}<a class="btn" href="${esc(s.cta.href)}">${esc(s.cta.label)}</a>${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}`;
+      return `<h2>${esc(s.heading)}</h2>${s.body ? `<p class="body">${para(s.body)}</p>` : ""}<a class="btn" href="${esc(href(s.cta.href))}">${esc(s.cta.label)}</a>${s.note ? `<p class="note">${esc(s.note)}</p>` : ""}`;
   }
 }
 

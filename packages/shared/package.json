@@ -10,7 +10,11 @@
     "./checks": "./src/checks.ts",
     "./render": "./src/render.ts",
     "./page": "./src/page.ts",
-    "./render-page": "./src/render-page.ts"
+    "./render-page": "./src/render-page.ts",
+    "./formats": "./src/formats.ts",
+    "./site": "./src/site.ts",
+    "./render-site": "./src/render-site.ts",
+    "./zip": "./src/zip.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

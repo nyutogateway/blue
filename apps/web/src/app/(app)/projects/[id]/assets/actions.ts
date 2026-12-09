@@ -17,6 +17,9 @@ const NewAsset = z.object({
   rightsHolder: z.string().trim().max(200),
   license: z.string().trim().max(500),
   consentRef: z.string().trim().max(500),
+  hasPerson: z.literal("on").optional(),
+  derivedFrom: z.union([z.uuid(), z.literal("")]).optional(),
+  prompt: z.string().trim().max(2000).optional(),
 });
 
 export type AssetFormState = { error?: string; ok?: string };
@@ -37,8 +40,14 @@ export async function uploadAsset(_prev: AssetFormState, form: FormData): Promis
   const a = parsed.data;
   if (a.kind === "other" && !TEXT_TYPES.includes(type)) return { error: "文字起こし・資料にはテキストファイルを選んでください" };
   if (a.kind !== "other" && !IMAGE_TYPES.includes(type)) return { error: "画像ファイルを選んでください" };
+  const derived = a.kind === "cutout" && a.derivedFrom ? a.derivedFrom : null;
+  const hasPerson = (a.kind === "photo" || a.kind === "cutout") && a.hasPerson === "on";
   // People in photos need a consent record before anything is published; ask for it up front.
-  if (a.kind === "photo" && !a.consentRef) return { error: "出演者写真には、本人の同意の記録（同意書の場所や日付）を入力してください" };
+  if (hasPerson && !derived && !a.consentRef) return { error: "人物が写っている写真には、本人の同意の記録（同意書の場所や日付）を入力してください" };
+  if (a.origin === "generated") {
+    if (!a.prompt) return { error: "生成に使った指示（プロンプト）を入力してください" };
+    if (hasPerson) return { error: "画像生成AIで作った人物の写真は使えません。背景・小物だけに使います" };
+  }
 
   const supabase = await createClient();
   const { data: project } = await supabase.from("projects").select("id").eq("id", a.projectId).maybeSingle();
@@ -62,6 +71,10 @@ export async function uploadAsset(_prev: AssetFormState, form: FormData): Promis
     license: a.license || null,
     consent_ref: a.consentRef || null,
     mime: type,
+    has_person: hasPerson,
+    derived_from: derived,
+    prompt: a.origin === "generated" ? a.prompt : null,
+    generator: a.origin === "generated" ? "manual" : null,
   });
   if (error) {
     await supabase.storage.from("assets").remove([path]);

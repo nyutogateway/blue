@@ -1,11 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { machineCheck, pageCheck, type Issue } from "@bue/shared/checks";
-import { Page } from "@bue/shared/page";
-import { LP_RUBRIC_V1, THUMBNAIL_RUBRIC_V1, type Rubric } from "@bue/shared/rubric";
-import { Scene } from "@bue/shared/scene";
+import type { Issue } from "@bue/shared/checks";
 import { PageFrame } from "@/components/page-frame";
 import { SceneSvg } from "@/components/scene-svg";
+import { checkDoc, docAssetIds, docHtml, docParts, parseDoc, rubricFor } from "@/lib/documents";
 import { exportUrls } from "@/lib/research-data";
 import { OutcomeForm } from "./outcome-form";
 import { assetUrls, loadProject, RIGHTS_LABEL, VERDICT_LABEL } from "@/lib/project-data";
@@ -13,18 +11,6 @@ import { canWrite, requireSession } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { DecisionForms } from "./decision-forms";
 
-const LAYER_KIND = { image: "写真", text: "文字", shape: "図形" } as const;
-const SECTION_KIND: Record<string, string> = {
-  hero: "ファーストビュー",
-  problem: "悩み",
-  features: "特長",
-  proof: "実績・根拠",
-  testimonial: "お客様の声",
-  steps: "流れ",
-  faq: "よくある質問",
-  text: "本文",
-  cta: "申し込み",
-};
 const METRIC_LABEL: Record<string, string> = { ctr: "クリック率（%）", impressions: "表示回数", views: "視聴回数", avg_view_pct: "平均視聴率（%）", cvr: "申込率（%）", conversions: "申込数" };
 
 export default async function DraftPage({
@@ -32,9 +18,9 @@ export default async function DraftPage({
   searchParams,
 }: {
   params: Promise<{ id: string; did: string }>;
-  searchParams: Promise<{ v?: string }>;
+  searchParams: Promise<{ v?: string; p?: string }>;
 }) {
-  const [{ id, did }, { v }] = await Promise.all([params, searchParams]);
+  const [{ id, did }, { v, p: pageSlug }] = await Promise.all([params, searchParams]);
   const session = await requireSession();
   const data = await loadProject(id);
   const d = data?.deliverables.find((x) => x.id === did);
@@ -42,19 +28,11 @@ export default async function DraftPage({
 
   const shown = d.versions.find((x) => String(x.version) === v) ?? d.latest;
   const isLatest = shown.id === d.latest.id;
-  const isPage = (shown.document as { schema?: string })?.schema === "page/1";
-  const scene = isPage ? null : (Scene.safeParse(shown.document).data ?? null);
-  const page = isPage ? (Page.safeParse(shown.document).data ?? null) : null;
+  const doc = parseDoc(shown.document, d.spec.format);
   const urls = await assetUrls(data.assets.filter((a) => a.mime?.startsWith("image/")));
-  const machine: { issues: Issue[]; scores: Record<string, number> } | null = scene
-    ? machineCheck(scene, data.brand)
-    : page
-      ? (() => {
-          const m = pageCheck(page, data.brand);
-          return { issues: m.issues.map((i) => ({ ...i, layerId: i.sectionId }) as unknown as Issue), scores: m.scores };
-        })()
-      : null;
-  const rubric: Rubric = isPage ? LP_RUBRIC_V1 : THUMBNAIL_RUBRIC_V1;
+  const machine = doc ? checkDoc(doc, data.brand) : null;
+  const rubric = rubricFor(d.kind);
+  const slug = doc?.kind === "site" && doc.site.pages.some((x) => x.slug === pageSlug) ? pageSlug! : "index";
 
   const supabase = await createClient();
   const [{ data: reviews }, { data: feedback }, { data: problems }, { data: outcomes }, downloads] = await Promise.all([
@@ -76,34 +54,15 @@ export default async function DraftPage({
   const humanReviews = (reviews ?? []).filter((r) => r.reviewer_type === "human");
 
   // Assets this version draws, and whether any of them blocks export.
-  const used = new Set<string>();
-  if (scene) {
-    if ("assetId" in scene.canvas.background) used.add(scene.canvas.background.assetId);
-    scene.layers.forEach((l) => l.type === "image" && used.add(l.assetId));
-  }
-  if (page) {
-    page.sections.forEach((sec) => {
-      if ("imageAssetId" in sec && sec.imageAssetId) used.add(sec.imageAssetId);
-      if (sec.type === "features") sec.items.forEach((it) => it.imageAssetId && used.add(it.imageAssetId));
-    });
-  }
+  const used = new Set<string>(doc ? docAssetIds(doc) : []);
   const usedAssets = data.assets.filter((a) => used.has(a.id));
   const missing = [...used].filter((u) => !data.assets.some((a) => a.id === u));
   const blockers = usedAssets.filter((a) => a.rights !== "verified");
 
   const issues: Issue[] = [...(machine?.issues ?? []), ...((aiReview?.issues ?? []) as Issue[])];
   const highlight = [...new Set(issues.map((i) => i.layerId).filter(Boolean) as string[])];
-  const layerLabel = (lid: string) => {
-    if (page) {
-      const sec = page.sections.find((x) => x.id === lid);
-      if (!sec) return lid;
-      const head = sec.type === "hero" ? sec.headline : sec.heading;
-      return `${SECTION_KIND[sec.type] ?? sec.type}「${head.slice(0, 14)}」`;
-    }
-    const l = scene?.layers.find((x) => x.id === lid);
-    if (!l) return lid;
-    return l.type === "text" ? `文字「${l.text.replace(/\n/g, " ").slice(0, 14)}」` : `${LAYER_KIND[l.type]}（${l.id}）`;
-  };
+  const parts = doc ? docParts(doc) : [];
+  const layerLabel = (lid: string) => parts.find((x) => x.id === lid)?.label ?? lid;
 
   return (
     <>
@@ -117,22 +76,39 @@ export default async function DraftPage({
 
       <div className="review-grid">
         <div>
-          {scene ? (
-            <SceneSvg scene={scene} assetUrls={urls} showBadge highlight={highlight} title={d.spec.axis} />
-          ) : page ? (
-            <div className="frames">
-              <div><PageFrame page={page} assetUrls={urls} width={390} height={844} highlight={highlight} title="スマホ表示" /><span className="hint">スマホ（390px）</span></div>
-              <div><PageFrame page={page} assetUrls={urls} width={1280} height={800} scale={0.5} highlight={highlight} title="PC表示" /><span className="hint">PC（1280px・50%表示）</span></div>
-            </div>
+          {doc?.kind === "scene" ? (
+            <>
+              <div style={{ maxWidth: Math.round((640 * doc.scene.canvas.w) / doc.scene.canvas.h) }}>
+                <SceneSvg scene={doc.scene} assetUrls={urls} showBadge={doc.format.badge} unsafe={doc.format.unsafe} highlight={highlight} title={d.spec.axis} />
+              </div>
+              {doc.format.unsafe && <p className="hint">上下の暗い帯は、アプリの表示（プロフィール欄・返信欄）に隠れる部分です。</p>}
+              <div className="sizes">
+                {doc.format.previewWidths.map((w) => (
+                  <div key={w} style={{ width: w }}>
+                    <SceneSvg scene={doc.scene} assetUrls={urls} showBadge={doc.format.badge} />
+                    <span className="hint">{w === doc.format.smallWidth ? doc.format.smallLabel : `${w}px`}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : doc ? (
+            <>
+              {doc.kind === "site" && (
+                <nav className="tabs" aria-label="ページ">
+                  {doc.site.pages.map((pg) => (
+                    <Link key={pg.slug} href={`/projects/${id}/d/${did}?${new URLSearchParams({ ...(v ? { v } : {}), p: pg.slug })}`} aria-current={pg.slug === slug ? "page" : undefined}>
+                      {pg.navLabel}
+                    </Link>
+                  ))}
+                </nav>
+              )}
+              <div className="frames">
+                <div><PageFrame html={docHtml(doc, { assetUrls: urls, highlight, slug })} width={390} height={844} title="スマホ表示" /><span className="hint">スマホ（390px）</span></div>
+                <div><PageFrame html={docHtml(doc, { assetUrls: urls, highlight, slug })} width={1280} height={800} scale={0.5} title="PC表示" /><span className="hint">PC（1280px・50%表示）</span></div>
+              </div>
+            </>
           ) : (
             <div className="broken">この版のデータが壊れています</div>
-          )}
-          {scene && (
-            <div className="sizes">
-              <div style={{ width: 168 }}><SceneSvg scene={scene} assetUrls={urls} showBadge /><span className="hint">スマホ一覧（168px）</span></div>
-              <div style={{ width: 246 }}><SceneSvg scene={scene} assetUrls={urls} showBadge /><span className="hint">PCおすすめ欄（246px）</span></div>
-              <div style={{ width: 360 }}><SceneSvg scene={scene} assetUrls={urls} showBadge /><span className="hint">スマホのホーム（360px）</span></div>
-            </div>
           )}
 
           {d.spec.rationale && (
@@ -224,14 +200,14 @@ export default async function DraftPage({
             <p key={r.id} className="ok">{VERDICT_LABEL[r.verdict as keyof typeof VERDICT_LABEL]}済み（{new Date(r.created_at).toLocaleString("ja-JP")}）</p>
           ))}
           {/* A decided version is final: changes come as a new version, never by reopening this one. */}
-          {canWrite(session.role) && (scene || page) && !humanReviews.length && (
+          {canWrite(session.role) && doc && !humanReviews.length && (
             <DecisionForms
               projectId={id}
               deliverableId={d.id}
               versionId={shown.id}
               isLatest={isLatest}
               canDecide={session.role === "owner" || session.role === "director"}
-              layers={(page ? page.sections.map((x) => x.id) : scene!.layers.map((l) => l.id)).map((lid) => ({ id: lid, label: layerLabel(lid) }))}
+              layers={parts}
             />
           )}
 
@@ -269,7 +245,7 @@ export default async function DraftPage({
                   </tbody>
                 </table>
               )}
-              {canWrite(session.role) && <OutcomeForm projectId={id} versionId={shown.id} kind={isPage ? "lp" : "thumbnail"} />}
+              {canWrite(session.role) && <OutcomeForm projectId={id} versionId={shown.id} kind={d.kind === "lp" || d.kind === "site" ? "lp" : d.kind === "banner" ? "banner" : "thumbnail"} />}
               <p className="hint">数字は次の案件で Claude Code が参考にします。広告費や掲載場所の違いがあればメモに残してください。</p>
             </>
           )}

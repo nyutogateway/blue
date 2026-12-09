@@ -8,6 +8,10 @@ import { renderSceneSvg } from "@bue/shared/render";
 import { googleFontsHead, renderPageHtml } from "@bue/shared/render-page";
 import type { Page } from "@bue/shared/page";
 import type { Scene } from "@bue/shared/scene";
+import type { SceneFormat } from "@bue/shared/formats";
+import { renderSiteHtml } from "@bue/shared/render-site";
+import { pageFile, type Site } from "@bue/shared/site";
+import { createZip } from "@bue/shared/zip";
 
 const require = createRequire(import.meta.url);
 
@@ -50,19 +54,19 @@ function fontLinks(): string {
   }).join("");
 }
 
-/** Full-size PNG plus the size it has in a phone's related-videos list (168 px wide, drawn at 2x). */
-export async function renderPreview(scene: Scene, assetUrls: Record<string, string>): Promise<{ full: Buffer; phone: Buffer }> {
+/** Full-size PNG (with the platform's own overlays) plus the size people most often see it at, drawn at 2x. */
+export async function renderPreview(scene: Scene, assetUrls: Record<string, string>, format: SceneFormat): Promise<{ full: Buffer; phone: Buffer }> {
   const { chromium } = loadPlaywright();
   const dir = await mkdtemp(join(tmpdir(), "bue-preview-"));
   const file = join(dir, "preview.html");
-  const svg = (width: number) => renderSceneSvg(scene, { assetUrls, showBadge: true, width });
+  const svg = (width: number) => renderSceneSvg(scene, { assetUrls, showBadge: format.badge, unsafe: format.unsafe, width });
   await writeFile(
     file,
-    `<!doctype html><html><head><meta charset="utf-8">${fontLinks()}<style>body{margin:0;background:#fff}#full,#phone{display:inline-block;line-height:0}</style></head><body><div id="full">${svg(scene.canvas.w)}</div><div id="phone">${svg(168)}</div></body></html>`,
+    `<!doctype html><html><head><meta charset="utf-8">${fontLinks()}<style>body{margin:0;background:#fff}#full,#phone{display:inline-block;line-height:0}</style></head><body><div id="full">${svg(scene.canvas.w)}</div><div id="phone">${svg(format.smallWidth)}</div></body></html>`,
   );
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: scene.canvas.w + 400, height: scene.canvas.h + 40 }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: scene.canvas.w + format.smallWidth + 40, height: scene.canvas.h + 40 }, deviceScaleFactor: 1 });
     await page.goto(pathToFileURL(file).href);
     // Make sure every font face the text needs has loaded before taking the picture.
     await page.evaluate(async () => {
@@ -71,7 +75,7 @@ export async function renderPreview(scene: Scene, assetUrls: Record<string, stri
       await document.fonts.ready;
     });
     const full = await page.locator("#full").screenshot();
-    const phonePage = await browser.newPage({ viewport: { width: 400, height: 200 }, deviceScaleFactor: 2 });
+    const phonePage = await browser.newPage({ viewport: { width: scene.canvas.w + format.smallWidth + 40, height: scene.canvas.h + 40 }, deviceScaleFactor: 2 });
     await phonePage.goto(pathToFileURL(file).href);
     await phonePage.evaluate(() => document.fonts.ready);
     await phonePage.waitForTimeout(300);
@@ -86,10 +90,19 @@ export async function renderPreview(scene: Scene, assetUrls: Record<string, stri
 
 /** A page as a phone sees it (390 px, whole page) and the first screen on a desktop (1280x800). */
 export async function renderPagePreview(page: Page, assetUrls: Record<string, string>): Promise<{ mobile: Buffer; desktop: Buffer }> {
+  return shootHtml(renderPageHtml(page, { assetUrls, fontHead: fontLinks() }));
+}
+
+/** One page of a site, the same two views as a landing page. */
+export async function renderSitePreview(site: Site, slug: string, assetUrls: Record<string, string>): Promise<{ mobile: Buffer; desktop: Buffer }> {
+  return shootHtml(renderSiteHtml(site, slug, { assetUrls, fontHead: fontLinks() }));
+}
+
+async function shootHtml(html: string): Promise<{ mobile: Buffer; desktop: Buffer }> {
   const { chromium } = loadPlaywright();
   const dir = await mkdtemp(join(tmpdir(), "bue-page-"));
   const file = join(dir, "page.html");
-  await writeFile(file, renderPageHtml(page, { assetUrls, fontHead: fontLinks() }));
+  await writeFile(file, html);
   const browser = await chromium.launch();
   try {
     const shoot = async (width: number, height: number, fullPage: boolean) => {
@@ -109,6 +122,13 @@ export async function renderPagePreview(page: Page, assetUrls: Record<string, st
 /** The HTML file to deliver: images inlined, fonts from Google Fonts. */
 export function pageExportHtml(page: Page, assetUrls: Record<string, string>): string {
   return renderPageHtml(page, { assetUrls, fontHead: googleFontsHead([page.theme.headingFont, page.theme.bodyFont]) });
+}
+
+/** The site to deliver: one zip with an HTML file per page (index.html is the home page), images inlined. */
+export function siteExportZip(site: Site, assetUrls: Record<string, string>): Buffer {
+  const enc = new TextEncoder();
+  const fontHead = googleFontsHead([site.theme.headingFont, site.theme.bodyFont]);
+  return Buffer.from(createZip(site.pages.map((p) => ({ name: pageFile(p.slug), data: enc.encode(renderSiteHtml(site, p.slug, { assetUrls, fontHead })) }))));
 }
 
 /** The PNG to deliver: exactly the canvas size, no badge. */

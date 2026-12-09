@@ -1,6 +1,5 @@
 import "server-only";
-import { Page } from "@bue/shared/page";
-import { Scene } from "@bue/shared/scene";
+import { parseDoc, type Doc } from "./documents";
 import type { BrandContext, Issue } from "@bue/shared/checks";
 import { createClient } from "@/lib/supabase/server";
 
@@ -17,6 +16,10 @@ export interface AssetRow {
   license: string | null;
   consent_ref: string | null;
   mime: string | null;
+  has_person: boolean;
+  derived_from: string | null;
+  generator: string | null;
+  prompt: string | null;
   created_at: string;
 }
 
@@ -44,11 +47,10 @@ export interface DeliverableView {
   id: string;
   kind: string;
   status: string;
-  spec: { axis?: string; layout?: string; draft?: number; rationale?: string; facts?: { claim: string; source: string }[] };
+  spec: { axis?: string; layout?: string; draft?: number; format?: string; variant_of?: string; rationale?: string; facts?: { claim: string; source: string }[] };
   versions: VersionRow[];
   latest: VersionRow;
-  scene: Scene | null;
-  page: Page | null;
+  doc: Doc | null;
   reviews: ReviewRow[];
   exports: { id: string; deliverable_version_id: string; format: string; storage_path: string; created_at: string }[];
 }
@@ -81,7 +83,7 @@ export async function loadProject(id: string) {
     supabase.from("briefs").select("version, content").eq("project_id", id).order("version", { ascending: false }).limit(1).maybeSingle(),
     supabase
       .from("assets")
-      .select("id, kind, label, storage_path, origin, rights, rights_holder, license, consent_ref, mime, created_at")
+      .select("id, kind, label, storage_path, origin, rights, rights_holder, license, consent_ref, mime, has_person, derived_from, generator, prompt, created_at")
       .eq("project_id", id)
       .order("created_at"),
     supabase.from("deliverables").select("id, kind, status, spec").eq("project_id", id).order("spec->draft"),
@@ -112,19 +114,16 @@ export async function loadProject(id: string) {
     const vs = (versions ?? []).filter((v) => v.deliverable_id === d.id) as (VersionRow & { deliverable_id: string })[];
     if (!vs.length) return [];
     const latest = vs[vs.length - 1];
-    const doc = latest.document as { schema?: string };
-    const scene = doc?.schema === "page/1" ? null : Scene.safeParse(doc).data ?? null;
-    const page = doc?.schema === "page/1" ? Page.safeParse(doc).data ?? null : null;
+    const spec = (d.spec ?? {}) as DeliverableView["spec"];
     return [
       {
         id: d.id,
         kind: d.kind,
         status: d.status,
-        spec: (d.spec ?? {}) as DeliverableView["spec"],
+        spec,
         versions: vs,
         latest,
-        scene,
-        page,
+        doc: parseDoc(latest.document, spec.format),
         exports: (exportRows ?? []).filter((e) => vs.some((v) => v.id === e.deliverable_version_id)),
         reviews: ((reviews ?? []) as (ReviewRow & { deliverable_version_id: string })[]).filter((r) => r.deliverable_version_id === latest.id),
       },
@@ -154,7 +153,7 @@ export async function assetUrls(assets: Pick<AssetRow, "id" | "storage_path">[],
 
 export const RIGHTS_LABEL = { unverified: "権利未確認", verified: "権利確認済み", rejected: "使用不可" } as const;
 export const KIND_LABEL: Record<string, string> = {
-  photo: "出演者写真",
+  photo: "写真",
   cutout: "切り抜き",
   background: "背景",
   logo: "ロゴ",

@@ -4,12 +4,18 @@
   "private": true,
   "type": "module",
   "description": "MCP server so Claude Code can read projects and write drafts, reviews and revisions. Signs in as a person: RLS applies.",
-  "bin": { "bue-mcp": "./src/server.ts" },
-  "scripts": { "start": "node src/server.ts" },
+  "bin": {
+    "bue-mcp": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "node src/server.ts"
+  },
   "dependencies": {
     "@bue/shared": "*",
+    "@huggingface/transformers": "^4.3.2",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@supabase/supabase-js": "^2.120.0",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   }
 }

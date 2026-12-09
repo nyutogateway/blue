@@ -1,6 +1,6 @@
 // Calls one tool on the MCP server the way Claude Code does (stdio). For trying the server by hand.
 // Usage: node packages/mcp/scripts/call.ts <tool> [json args | @file.json] [image out dir]
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
@@ -22,6 +22,7 @@ for (const c of res.content as { type: string; text?: string; data?: string }[])
   if (c.type === "text") console.log(c.text);
   if (c.type === "image" && c.data) {
     const file = `${outDir}/${tool}-${++n}.png`;
+    mkdirSync(outDir, { recursive: true });
     writeFileSync(file, Buffer.from(c.data, "base64"));
     console.log(`[image saved: ${file}]`);
   }

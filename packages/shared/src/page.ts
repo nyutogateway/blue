@@ -5,11 +5,12 @@ import { z } from "zod";
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "color must be #RRGGBB");
 const id = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, "section id must be a short slug");
 const text = (max: number) => z.string().trim().min(1).max(max);
+// page:<slug> links to another page of the same site (sites only).
 const href = z
   .string()
-  .regex(/^(https:\/\/|mailto:|tel:|#)[^\s"'<>]*$/, "link must be https://, mailto:, tel: or #anchor");
+  .regex(/^((https:\/\/|mailto:|tel:|#)[^\s"'<>]*|page:(index|[a-z0-9][a-z0-9-]{0,40}))$/, "link must be https://, mailto:, tel:, #anchor or page:<slug>");
 const Cta = z.object({ label: text(24), href });
-const SectionLock = z.enum(["all", "copy", "order"]);
+export const SectionLock = z.enum(["all", "copy", "order"]);
 
 const base = { id, locks: z.array(SectionLock).default([]) };
 
@@ -61,20 +62,25 @@ export const Section = z.discriminatedUnion("type", [
 ]);
 export type Section = z.infer<typeof Section>;
 
+export const PageMeta = z.object({ title: text(60), description: text(140) });
+
+export const Theme = z.object({
+  background: hex,
+  text: hex,
+  muted: hex, // secondary text
+  accent: hex, // buttons, key figures
+  accentText: hex, // text on accent
+  surface: hex, // alternate section background
+  headingFont: z.string().min(1),
+  bodyFont: z.string().min(1),
+});
+export type Theme = z.infer<typeof Theme>;
+
 export const Page = z
   .object({
     schema: z.literal("page/1"),
-    meta: z.object({ title: text(60), description: text(140) }),
-    theme: z.object({
-      background: hex,
-      text: hex,
-      muted: hex, // secondary text
-      accent: hex, // buttons, key figures
-      accentText: hex, // text on accent
-      surface: hex, // alternate section background
-      headingFont: z.string().min(1),
-      bodyFont: z.string().min(1),
-    }),
+    meta: PageMeta,
+    theme: Theme,
     sections: z.array(Section).min(3).max(12),
     provenance: z.object({ aiRunId: z.uuid().optional(), axis: z.string().optional() }).default({}),
   })
@@ -111,27 +117,9 @@ export function applyPageEdits(
   proposal: PageEditProposal,
   opts: { editableSectionIds?: string[] } = {},
 ): { ok: true; page: Page } | { ok: false; rejections: PageEditRejection[] } {
-  const rejections: PageEditRejection[] = [];
   const allowed = opts.editableSectionIds ? new Set(opts.editableSectionIds) : null;
   const sections = page.sections.map((s) => structuredClone(s)) as Record<string, unknown>[];
-
-  for (const edit of proposal.edits) {
-    const target = sections.find((s) => s.id === edit.sectionId);
-    if (!target) {
-      rejections.push({ sectionId: edit.sectionId, message: "no such section" });
-      continue;
-    }
-    if (allowed && !allowed.has(edit.sectionId)) {
-      rejections.push({ sectionId: edit.sectionId, message: "section is outside the area the director selected" });
-      continue;
-    }
-    const locks = new Set((target.locks as string[]) ?? []);
-    for (const [prop, value] of Object.entries(edit.set)) {
-      if (prop === "id" || prop === "type" || prop === "locks") rejections.push({ sectionId: edit.sectionId, prop, message: `${prop} cannot be changed` });
-      else if (locks.has("all") || (locks.has("copy") && COPY_PROPS.has(prop))) rejections.push({ sectionId: edit.sectionId, prop, message: `${prop} is locked` });
-      else target[prop] = value;
-    }
-  }
+  const rejections = applySectionEdits(sections, proposal.edits, allowed);
 
   let ordered = sections;
   if (proposal.order) {
@@ -157,8 +145,31 @@ export function applyPageEdits(
   return { ok: true, page: parsed.data };
 }
 
+/** Apply property edits to sections in place (they are clones). Returns what was refused. */
+export function applySectionEdits(sections: Record<string, unknown>[], edits: z.infer<typeof SectionEdit>[], allowed: Set<string> | null): PageEditRejection[] {
+  const rejections: PageEditRejection[] = [];
+  for (const edit of edits) {
+    const target = sections.find((s) => s.id === edit.sectionId);
+    if (!target) {
+      rejections.push({ sectionId: edit.sectionId, message: "no such section" });
+      continue;
+    }
+    if (allowed && !allowed.has(edit.sectionId)) {
+      rejections.push({ sectionId: edit.sectionId, message: "section is outside the area the director selected" });
+      continue;
+    }
+    const locks = new Set((target.locks as string[]) ?? []);
+    for (const [prop, value] of Object.entries(edit.set)) {
+      if (prop === "id" || prop === "type" || prop === "locks") rejections.push({ sectionId: edit.sectionId, prop, message: `${prop} cannot be changed` });
+      else if (locks.has("all") || (locks.has("copy") && COPY_PROPS.has(prop))) rejections.push({ sectionId: edit.sectionId, prop, message: `${prop} is locked` });
+      else target[prop] = value;
+    }
+  }
+  return rejections;
+}
+
 /** Every piece of visible text on the page, with the section it belongs to. */
-export function pageTexts(p: Page): { sectionId: string; text: string }[] {
+export function pageTexts(p: { meta: { title: string; description: string }; sections: Section[] }): { sectionId: string; text: string }[] {
   const out: { sectionId: string; text: string }[] = [{ sectionId: "meta", text: p.meta.title }, { sectionId: "meta", text: p.meta.description }];
   const walk = (sectionId: string, v: unknown) => {
     if (typeof v === "string") out.push({ sectionId, text: v });

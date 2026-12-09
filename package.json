@@ -5,8 +5,17 @@
   "scripts": {
     "test": "node --test --experimental-strip-types packages/shared/test/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:db": "psql -v ON_ERROR_STOP=1 -d bue_test -f supabase/tests/rls_test.sql"
+    "test:db": "psql -v ON_ERROR_STOP=1 -d bue_test -f supabase/tests/rls_test.sql",
+    "dev": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "lint": "npm run lint -w web"
   },
-  "dependencies": { "zod": "^3.24.0" },
-  "devDependencies": { "typescript": "^5.6.0", "@types/node": "^22.0.0" }
+  "devDependencies": {
+    "typescript": "^5.6.0",
+    "@types/node": "^22.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

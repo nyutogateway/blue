@@ -8,12 +8,17 @@ create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(current_setting('test.uid', true), '')::uuid
 $$;
 do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'authenticated') then
+    create role authenticated;
+  end if;
   if not exists (select 1 from pg_roles where rolname = 'app_user') then
-    create role app_user;
+    create role app_user in role authenticated;
   end if;
 end $$;
 
+grant authenticated to app_user;
 \i supabase/migrations/0001_core.sql
+\i supabase/migrations/0003_onboarding.sql
 
 grant usage on schema public, auth to app_user;
 grant all on all tables in schema public to app_user;
@@ -103,6 +108,29 @@ do $$ begin
   assert (select count(*) from projects) = 0, 'tenant B sees tenant A projects';
   assert (select count(*) from brand_rules) = 0, 'tenant B sees tenant A rules';
   assert (select count(*) from export_blockers) = 0, 'tenant B sees tenant A blockers';
+end $$;
+
+-- 7. Onboarding: a user with no workspace creates one and becomes owner; only once.
+set test.uid = '44444444-4444-4444-4444-444444444444';
+do $$
+declare t uuid; b uuid;
+begin
+  t := create_workspace('New studio');
+  assert (select role from members where tenant_id = t) = 'owner', 'creator should be owner';
+  begin
+    perform create_workspace('Second');
+    raise exception 'second workspace was allowed';
+  exception when insufficient_privilege then null;
+  end;
+  -- create_brand runs with the caller's rights, so RLS still applies.
+  b := create_brand(t, null, 'Client C', 'Channel C', 'calm', null, array['#1a1a1a', '#d7262f']);
+  assert (select count(*) from brand_assets where brand_id = b) = 2, 'colors should be stored';
+  assert (select value from brand_assets where brand_id = b order by value limit 1) = '#1A1A1A', 'colors uppercased';
+  begin
+    perform create_brand('00000000-0000-0000-0000-00000000000a', null, 'x', 'y', null, null, null);
+    raise exception 'create_brand wrote into another tenant';
+  exception when insufficient_privilege then null;
+  end;
 end $$;
 
 reset role;

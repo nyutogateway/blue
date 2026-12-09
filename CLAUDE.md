@@ -29,3 +29,5 @@
 - `npm test` 共通ライブラリのテスト
 - `npm run typecheck` 型チェック
 - `npm run test:db` RLSテスト（ローカルPostgreSQLのDB `bue_test` に対して実行）
+- `npm run dev` 管理画面を起動（`apps/web/.env.local` が必要）
+- `apps/web` は Next.js 16（Cache Components有効）。書く前に `node_modules/next/dist/docs/` を確認する。セッションを読む部分は `<Suspense>` の内側に置く

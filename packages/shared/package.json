@@ -1,0 +1,14 @@
+{
+  "name": "@bue/shared",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./scene": "./src/scene.ts",
+    "./rubric": "./src/rubric.ts",
+    "./gateway": "./src/gateway.ts"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  }
+}

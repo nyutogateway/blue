@@ -1,0 +1,22 @@
+// Screenshots of the project page and the first draft's review page. Usage: node scripts/review-shots.mjs <outdir>
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? "playwright");
+const base = process.env.BASE_URL ?? "http://localhost:3100";
+const out = process.argv[2] ?? ".";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+await page.goto(`${base}/login`);
+await page.fill('input[name="email"]', process.env.DEMO_EMAIL ?? "director@example.com");
+await page.fill('input[name="password"]', process.env.DEMO_PASSWORD ?? "bue-demo-2026");
+await page.click('.panel button[type="submit"]');
+await page.waitForURL(/\/(inbox|onboarding)/);
+await page.goto(`${base}/projects`);
+await page.click("table.list a");
+await page.waitForSelector(".drafts");
+await page.evaluate(() => document.fonts.ready);
+await page.screenshot({ path: `${out}/10-project.png`, fullPage: true });
+await page.click(".draft >> nth=0");
+await page.waitForSelector(".review-grid");
+await page.evaluate(() => document.fonts.ready);
+await page.screenshot({ path: `${out}/11-draft.png`, fullPage: true });
+await browser.close();

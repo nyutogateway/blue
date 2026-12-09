@@ -29,7 +29,7 @@ export default async function ProjectsPage() {
           <tbody>
             {projects.map((p) => (
               <tr key={p.id}>
-                <td>{p.title}</td>
+                <td><Link href={`/projects/${p.id}`}>{p.title}</Link></td>
                 <td>{GENRE_LABEL[p.genre as keyof typeof GENRE_LABEL] ?? p.genre}</td>
                 <td>
                   {(p.clients as unknown as { name: string } | null)?.name} / {(p.brands as unknown as { name: string } | null)?.name}

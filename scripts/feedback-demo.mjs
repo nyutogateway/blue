@@ -1,0 +1,22 @@
+// Director asks for a change on draft 3 through the app. Usage: node scripts/feedback-demo.mjs <outdir>
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? "playwright");
+const base = process.env.BASE_URL ?? "http://localhost:3100";
+const out = process.argv[2] ?? ".";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto(`${base}/login`);
+await page.fill('input[name="email"]', "director@example.com");
+await page.fill('input[name="password"]', "bue-demo-2026");
+await page.click('.panel button[type="submit"]');
+await page.waitForURL(/\/inbox/);
+await page.goto(`${base}/projects`);
+await page.click("table.list a");
+await page.click(".draft >> nth=2");
+await page.waitForSelector(".review-grid");
+await page.fill('textarea[name="text"]', "暴落の落ち込みをもっと深く。スマホで見ても下がったと分かるように");
+await page.check('input[name="layers"][value="bar-crash"]');
+await page.click('text=修正を依頼する');
+await page.waitForSelector(".decisions .ok", { state: "attached" });
+console.log(await page.locator(".decisions .ok").textContent());
+await browser.close();

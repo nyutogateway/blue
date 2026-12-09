@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { canWrite, requireSession } from "@/lib/session";
+import { FONT_FAMILIES } from "@/lib/font-catalog";
 import { createClient } from "@/lib/supabase/server";
 
 const NewBrand = z
@@ -33,6 +34,8 @@ export async function createBrand(_prev: NewBrandState, form: FormData): Promise
   const parsed = NewBrand.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const b = parsed.data;
+  const fonts = [...new Set(form.getAll("fonts").map(String))].filter((f) => FONT_FAMILIES.includes(f));
+  if (!fonts.length) return { error: "フォントを1つ以上選んでください" };
 
   const supabase = await createClient();
   const { data: brandId, error } = await supabase.rpc("create_brand", {
@@ -45,6 +48,11 @@ export async function createBrand(_prev: NewBrandState, form: FormData): Promise
     p_colors: b.colors,
   });
   if (error) return { error: "ブランドを保存できませんでした" };
+
+  const { error: fontError } = await supabase
+    .from("brand_assets")
+    .insert(fonts.map((value) => ({ tenant_id: session.tenantId, brand_id: brandId, kind: "font", value })));
+  if (fontError) return { error: "フォントを保存できませんでした" };
 
   await supabase.from("audit_logs").insert({
     tenant_id: session.tenantId,

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bue": {
+      "command": "node",
+      "args": ["--env-file-if-exists=packages/mcp/.env", "packages/mcp/src/server.ts"]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "@bue/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server so Claude Code can read projects and write drafts, reviews and revisions. Signs in as a person: RLS applies.",
+  "bin": { "bue-mcp": "./src/server.ts" },
+  "scripts": { "start": "node src/server.ts" },
+  "dependencies": {
+    "@bue/shared": "*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@supabase/supabase-js": "^2.120.0",
+    "zod": "^4.6.7"
+  }
+}

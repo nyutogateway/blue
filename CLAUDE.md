@@ -30,4 +30,7 @@
 - `npm run typecheck` 型チェック
 - `npm run test:db` RLSテスト（ローカルPostgreSQLのDB `bue_test` に対して実行）
 - `npm run dev` 管理画面を起動（`apps/web/.env.local` が必要）
+- `npx supabase start` ローカルのSupabase（Docker）。migration追加後は `npx supabase migration up`
+- `node packages/mcp/scripts/call.ts <tool> '<json>'` MCPサーバーのツールを手で呼ぶ
+- 描画は `packages/shared/src/render.ts` の1か所だけ。画面・プレビュー・書き出しはすべてこれを使う
 - `apps/web` は Next.js 16（Cache Components有効）。書く前に `node_modules/next/dist/docs/` を確認する。セッションを読む部分は `<Suspense>` の内側に置く

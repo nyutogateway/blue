@@ -29,6 +29,8 @@ async function OnboardingForm() {
   const supabase = await createClient();
   const { data } = await supabase.auth.getUser();
   if (!data.user) redirect("/login");
+  const { count } = await supabase.from("members").select("tenant_id", { count: "exact", head: true }).eq("user_id", data.user.id);
+  if (count) redirect("/inbox");
   return (
     <>
       <p>最初に、制作を管理するワークスペースを作ります。作成した人が管理者になります。</p>

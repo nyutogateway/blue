@@ -87,5 +87,5 @@ export async function createProject(_prev: NewProjectState, form: FormData): Pro
   });
 
   revalidatePath("/projects");
-  redirect("/projects");
+  redirect(`/projects/${project.id}`);
 }

@@ -16,8 +16,9 @@ export async function signIn(_prev: LoginState, form: FormData): Promise<LoginSt
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
   // Same message for unknown email and wrong password, so accounts cannot be probed.
   if (error) return { error: "メールアドレスまたはパスワードが違います" };
-  redirect("/projects");
+  const { count } = await supabase.from("members").select("tenant_id", { count: "exact", head: true }).eq("user_id", data.user.id);
+  redirect(count ? "/inbox" : "/onboarding");
 }

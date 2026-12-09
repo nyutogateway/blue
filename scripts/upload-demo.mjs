@@ -1,0 +1,24 @@
+// Signs in and uploads a transcript to the newest project through the app's own form. Usage: node scripts/upload-demo.mjs <file> <outdir>
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? "playwright");
+const base = process.env.BASE_URL ?? "http://localhost:3100";
+const [file, out = "."] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+await page.goto(`${base}/login`);
+await page.fill('input[name="email"]', process.env.DEMO_EMAIL ?? "director@example.com");
+await page.fill('input[name="password"]', process.env.DEMO_PASSWORD ?? "bue-demo-2026");
+await page.click('main button[type="submit"], .panel button[type="submit"]');
+await page.waitForURL(/\/(inbox|onboarding)/);
+await page.goto(`${base}/projects`);
+await page.click("table.list a");
+await page.waitForSelector("h1");
+await page.selectOption('select[name="kind"]', "other");
+await page.fill('input[name="label"]', "本編の文字起こし");
+await page.setInputFiles('input[name="file"]', file);
+await page.click('form.stack button[type="submit"]');
+await page.waitForSelector(".ok, .error", { state: "attached" });
+console.log(await page.locator(".ok, .error").first().textContent());
+await page.screenshot({ path: `${out}/project-with-asset.png`, fullPage: true });
+console.log(page.url());
+await browser.close();

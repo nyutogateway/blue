@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import { FONT_CATALOG } from "@/lib/font-catalog";
 import { createBrand, type NewBrandState } from "./actions";
 
 export function BrandForm({ clients }: { clients: { id: string; name: string }[] }) {
@@ -43,7 +44,16 @@ export function BrandForm({ clients }: { clients: { id: string; name: string }[]
         写真の方向性
         <textarea name="photoDirection" maxLength={2000} placeholder="例：自然光。人物は正面よりやや斜め。過度なレタッチはしない" />
       </label>
-      <p className="hint">ロゴ・フォント・禁止表現は、素材管理とルール管理の画面で追加します。</p>
+      <fieldset>
+        <legend>使ってよいフォント</legend>
+        {FONT_CATALOG.map((f, i) => (
+          <label key={f.family} className="check">
+            <input type="checkbox" name="fonts" value={f.family} defaultChecked={i === 0} /> {f.label}
+          </label>
+        ))}
+        <span className="hint">ここで選んだフォント以外は、自動チェックで「要修正」になります。</span>
+      </fieldset>
+      <p className="hint">ロゴと禁止表現は、素材管理とルール管理の画面で追加します。</p>
       {state.error && <p className="error" role="alert">{state.error}</p>}
       <div>
         <button className="button" type="submit" disabled={pending}>{pending ? "保存中…" : "登録する"}</button>

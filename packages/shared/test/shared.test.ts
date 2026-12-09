@@ -104,3 +104,54 @@ test("budget check stops a call that would exceed the limit", () => {
   assert.throws(() => checkBudget("project", 5, 4.9, 0.2), BudgetExceeded);
   assert.doesNotThrow(() => checkBudget("project", 5, 4.5, 0.2));
 });
+
+import { machineCheck } from "../src/checks.ts";
+
+test("machine check passes a clean scene", () => {
+  const r = machineCheck(base, { colors: ["#111111", "#F4F1EA"], fonts: ["brand-display"] });
+  assert.deepEqual(r.findings, []);
+  assert.deepEqual(r.scores, { legibility: 20, technical: 10 });
+});
+
+test("machine check flags small text, unregistered font, off-brand colour and badge overlap", () => {
+  const scene = Scene.parse({
+    ...base,
+    layers: [
+      ...base.layers,
+      {
+        id: "note",
+        type: "text",
+        x: 1100,
+        y: 650,
+        w: 160,
+        h: 40,
+        text: "※個人の感想",
+        font: { family: "Comic Sans", weight: 400, size: 24 },
+        fill: "#7F00FF",
+      },
+    ],
+  });
+  const r = machineCheck(scene, { colors: ["#111111", "#F4F1EA"], fonts: ["brand-display"] });
+  for (const code of ["text_too_small", "unregistered_font", "off_brand_color", "key_element_under_duration_badge"]) {
+    assert.ok(r.findings.includes(code), `expected ${code}`);
+  }
+  assert.equal(r.scores.legibility, 0);
+  assert.equal(r.scores.technical, 0);
+});
+
+test("machine check flags low contrast against the canvas", () => {
+  const scene = Scene.parse({ ...base, layers: [{ ...base.layers[1], fill: "#DDDDDD" }] });
+  const r = machineCheck(scene, { colors: ["#DDDDDD", "#F4F1EA"], fonts: ["brand-display"] });
+  assert.ok(r.findings.includes("low_contrast"));
+});
+
+import { renderSceneSvg } from "../src/render.ts";
+
+test("renderer escapes text and draws placeholders for missing assets", () => {
+  const scene = Scene.parse({ ...base, layers: [base.layers[0], { ...base.layers[1], text: `<script>"x'</script>` }] });
+  const svg = renderSceneSvg(scene, { showBadge: true });
+  assert.ok(!svg.includes("<script>"));
+  assert.ok(svg.includes("&lt;script&gt;&quot;x&#39;"));
+  assert.ok(svg.includes(">写真<"), "missing asset draws a placeholder");
+  assert.ok(svg.includes("12:34"), "badge drawn");
+});

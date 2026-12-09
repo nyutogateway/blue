@@ -6,7 +6,9 @@
   "exports": {
     "./scene": "./src/scene.ts",
     "./rubric": "./src/rubric.ts",
-    "./gateway": "./src/gateway.ts"
+    "./gateway": "./src/gateway.ts",
+    "./checks": "./src/checks.ts",
+    "./render": "./src/render.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

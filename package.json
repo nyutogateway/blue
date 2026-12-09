@@ -1,0 +1,12 @@
+{
+  "name": "bue-creative-studio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --experimental-strip-types packages/shared/test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:db": "psql -v ON_ERROR_STOP=1 -d bue_test -f supabase/tests/rls_test.sql"
+  },
+  "dependencies": { "zod": "^3.24.0" },
+  "devDependencies": { "typescript": "^5.6.0", "@types/node": "^22.0.0" }
+}

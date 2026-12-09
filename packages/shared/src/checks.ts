@@ -1,6 +1,7 @@
 // Machine checks on a scene: cheap, deterministic, run before any AI review and again after every edit.
 import { contrastRatio, displayedTextPx, overlapsDurationBadge } from "./rubric.ts";
 import type { Layer, Scene } from "./scene.ts";
+import { pageTexts, type Page } from "./page.ts";
 
 export interface BrandContext {
   colors: string[]; // registered brand colours (#RRGGBB)
@@ -130,4 +131,77 @@ export function machineCheck(scene: Scene, brand: BrandContext): MachineResult {
     findings: [...new Set(issues.map((x) => x.code))],
     scores: { legibility: deduct("legibility", 20), technical: deduct("technical", 10) },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Landing pages
+// ---------------------------------------------------------------------------
+export interface PageIssue {
+  sectionId: string | null;
+  criterion: "offer" | "proof" | "brand" | "ai_look" | "technical" | "clarity" | "flow";
+  code: string;
+  problem: string;
+  blocking: boolean;
+}
+
+// Words that promise too much. Allowed only when a brand rule says so and a source backs it (the director decides).
+const SUPERLATIVES = ["絶対", "必ず儲", "確実に儲", "100%", "１００％", "最強", "業界No.1", "業界ナンバーワン", "日本一", "世界一", "世界初", "完全無料で稼"];
+// Common in machine-written copy and empty of meaning.
+const EMPTY_PHRASES = ["未来を切り拓", "新しい価値を創造", "あなたの可能性", "次のステージへ", "革新的なソリューション", "シームレスな"];
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+export function pageCheck(page: Page, brand: BrandContext & { banned?: string[] }): { issues: PageIssue[]; findings: string[]; scores: { technical: number } } {
+  const issues: PageIssue[] = [];
+  const t = page.theme;
+  const palette = new Set([...brand.colors.map((c) => c.toUpperCase()), "#000000", "#FFFFFF"]);
+  const fonts = new Set(brand.fonts);
+
+  for (const [k, c] of Object.entries({ background: t.background, text: t.text, muted: t.muted, accent: t.accent, accentText: t.accentText, surface: t.surface })) {
+    if (!palette.has(c.toUpperCase())) issues.push({ sectionId: null, criterion: "brand", code: "off_brand_color", problem: `テーマの${k}にブランド外の色 ${c} を使っています`, blocking: false });
+  }
+  for (const f of [t.headingFont, t.bodyFont]) {
+    if (!fonts.has(f)) issues.push({ sectionId: null, criterion: "brand", code: "unregistered_font", problem: `登録されていないフォント「${f}」です`, blocking: true });
+  }
+  const pairs: [string, string, string, number][] = [
+    ["本文と背景", t.text, t.background, 4.5],
+    ["本文と交互の背景", t.text, t.surface, 4.5],
+    ["補足文字と背景", t.muted, t.background, 4.5],
+    ["ボタンの文字と色", t.accentText, t.accent, 4.5],
+  ];
+  for (const [what, a, b, min] of pairs) {
+    const r = contrastRatio(a, b);
+    if (r < min) issues.push({ sectionId: null, criterion: "technical", code: "low_contrast", problem: `${what}のコントラスト比が ${r.toFixed(1)} です（${min}以上が必要）`, blocking: true });
+  }
+
+  const hero = page.sections[0];
+  if (hero.type === "hero" && [...hero.headline].length > 28) {
+    issues.push({ sectionId: hero.id, criterion: "clarity", code: "long_headline", problem: "見出しが長く、最初の画面で一度に読めません（28字以内が目安）", blocking: false });
+  }
+  if (!page.sections.slice(1).some((s) => s.type === "cta")) {
+    issues.push({ sectionId: null, criterion: "offer", code: "missing_cta", problem: "最後まで読んだ人のための申し込みの区切り（CTA）がありません", blocking: true });
+  }
+  for (const s of page.sections) {
+    if ("cta" in s && s.cta.href === "#") {
+      issues.push({ sectionId: s.id, criterion: "offer", code: "placeholder_link", problem: "ボタンのリンク先が仮（#）のままです", blocking: false });
+    }
+  }
+
+  const banned = [...(brand.banned ?? [])];
+  for (const { sectionId, text } of pageTexts(page)) {
+    for (const w of SUPERLATIVES) {
+      if (text.includes(w)) issues.push({ sectionId, criterion: "proof", code: "unsupported_superlative", problem: `「${w}」は根拠なしに使えない表現です`, blocking: true });
+    }
+    for (const w of banned) {
+      if (w && text.includes(w)) issues.push({ sectionId, criterion: "brand", code: "banned_expression", problem: `ブランドで禁止された表現「${w}」があります`, blocking: true });
+    }
+    for (const w of EMPTY_PHRASES) {
+      if (text.includes(w)) issues.push({ sectionId, criterion: "ai_look", code: "empty_phrase", problem: `「${w}」は中身のない決まり文句です。具体的な事実に置き換えてください`, blocking: false });
+    }
+    if (EMOJI.test(text)) issues.push({ sectionId, criterion: "ai_look", code: "emoji", problem: "絵文字が入っています", blocking: false });
+  }
+
+  const technical = Math.max(0, 10 - issues.filter((i) => i.criterion === "technical").reduce((s, i) => s + (i.blocking ? 10 : 3), 0));
+  const unique = new Map(issues.map((i) => [`${i.sectionId}|${i.code}|${i.problem}`, i]));
+  const list = [...unique.values()];
+  return { issues: list, findings: [...new Set(list.map((i) => i.code))], scores: { technical } };
 }

@@ -9,7 +9,7 @@ export interface Criterion {
   points: number;
   by: ReviewerKind;
   /** Any of these findings sends the work back regardless of the total. */
-  blocking: string[];
+  blocking: readonly string[];
 }
 
 export const THUMBNAIL_RUBRIC_V1 = {
@@ -28,6 +28,24 @@ export const THUMBNAIL_RUBRIC_V1 = {
   ] satisfies Criterion[],
 } as const;
 
+export const LP_RUBRIC_V1 = {
+  genre: "lp",
+  version: 1,
+  passScore: 80,
+  maxAutoRevisions: 2,
+  criteria: [
+    { key: "clarity", label: "3秒で何のページか分かるか", points: 20, by: "ai", blocking: [] },
+    { key: "offer", label: "申し込みまでの導線", points: 15, by: "machine+ai", blocking: ["missing_cta", "unsafe_link"] },
+    { key: "proof", label: "根拠と信頼性", points: 15, by: "machine+ai", blocking: ["claim_without_source", "testimonial_without_consent", "unsupported_superlative"] },
+    { key: "brand", label: "ブランド整合性", points: 15, by: "machine+ai", blocking: ["unregistered_font", "banned_expression"] },
+    { key: "flow", label: "構成と読みやすさ", points: 10, by: "ai", blocking: [] },
+    { key: "ai_look", label: "AI感の有無", points: 15, by: "machine+ai", blocking: [] },
+    { key: "technical", label: "スマホ表示とアクセシビリティ", points: 10, by: "machine", blocking: ["low_contrast"] },
+  ] satisfies Criterion[],
+} as const;
+
+export type Rubric = { passScore: number; maxAutoRevisions: number; criteria: readonly Criterion[] };
+
 export type Verdict = "pass" | "revise" | "needs_human";
 
 export interface Scored {
@@ -37,14 +55,14 @@ export interface Scored {
 }
 
 /** Combine criterion scores into a verdict. */
-export function judge(rubric: typeof THUMBNAIL_RUBRIC_V1, r: Scored): { total: number; verdict: Verdict; blocking: string[] } {
+export function judge(rubric: Rubric, r: Scored): { total: number; verdict: Verdict; blocking: string[] } {
   const total = rubric.criteria.reduce((sum, c) => {
     const s = r.scores[c.key];
     if (s === undefined) throw new Error(`missing score for ${c.key}`);
     if (s < 0 || s > c.points) throw new Error(`score for ${c.key} must be 0..${c.points}`);
     return sum + s;
   }, 0);
-  const blockingKeys = new Set<string>(rubric.criteria.flatMap((c) => c.blocking));
+  const blockingKeys = new Set<string>(rubric.criteria.flatMap((c) => [...c.blocking]));
   const blocking = r.findings.filter((f) => blockingKeys.has(f));
   const failing = blocking.length > 0 || total < rubric.passScore;
   if (!failing) return { total, verdict: "pass", blocking };

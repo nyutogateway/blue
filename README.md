@@ -35,6 +35,9 @@ npm run dev                 # http://localhost:3000
 3. 例：「案件一覧を見せて」「この案件のサムネイル3案を作って（案件ID: …）」「修正依頼を反映して」
 
 できること：`list_projects` / `get_project` / `create_drafts`（3案・訴求軸とレイアウトが全部違うこと、自動チェックに通ることが条件）/ `render_preview`（アプリと同じ描画でPNG。スマホ一覧サイズも）/ `review_draft`（採点。自動修正は2回まで）/ `revise_draft`（ロックとディレクターが選んだ範囲を守って差分修正）。
+LP：`create_page_drafts`（1〜3案。構成と訴求軸が違うこと、禁止表現・根拠のない最上級・CTAなしは保存しない）。採点・修正は同じ `review_draft` / `revise_draft`。
+リサーチ：`save_research`（出典URLか「人が確認」「Grokで手動調査」の明記が必須）/ `list_research`。保存した調査は次の案件の `get_project` に入る。
+納品：`export_deliverable`（ディレクターが承認した最新版で、使う素材の権利がすべて確認済みのときだけ。サムネはPNG、LPはHTML1枚）。ダウンロードはアプリの各案ページから。
 `render_preview` には Playwright が必要（`PLAYWRIGHT_PATH` で場所を指定できる）。
 
 ## 本番（Supabase クラウド）

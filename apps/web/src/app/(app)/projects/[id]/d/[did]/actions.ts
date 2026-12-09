@@ -94,3 +94,37 @@ export async function requestChanges(_prev: DecisionState, form: FormData): Prom
   revalidatePath(`/projects/${f.projectId}`, "layout");
   return { ok: "修正依頼を保存しました。Claude Code に「修正依頼を反映して」と指示すると新しい版が作られます" };
 }
+
+const Outcome = z.object({
+  projectId: z.uuid(),
+  versionId: z.uuid(),
+  metric: z.enum(["ctr", "impressions", "views", "avg_view_pct", "cvr", "conversions"]),
+  value: z.coerce.number().min(0).max(1e12),
+  periodStart: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
+  periodEnd: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
+  note: z.string().trim().max(300),
+});
+
+/** Results measured after publishing, typed in from YouTube Studio or an ad dashboard. */
+export async function recordOutcome(_prev: DecisionState, form: FormData): Promise<DecisionState> {
+  const session = await requireSession();
+  if (!canWrite(session.role)) return { error: "閲覧者は記録できません" };
+  const parsed = Outcome.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: "入力を確認してください" };
+  const o = parsed.data;
+  if (["ctr", "avg_view_pct", "cvr"].includes(o.metric) && o.value > 100) return { error: "割合は0〜100で入力してください" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("outcomes").insert({
+    tenant_id: session.tenantId,
+    deliverable_version_id: o.versionId,
+    source: "manual",
+    metric: o.metric,
+    value: o.value,
+    period_start: o.periodStart || null,
+    period_end: o.periodEnd || null,
+    context: o.note ? { note: o.note } : {},
+  });
+  if (error) return { error: "記録できませんでした" };
+  revalidatePath(`/projects/${o.projectId}`, "layout");
+  return { ok: "記録しました" };
+}

@@ -1,4 +1,5 @@
 import "server-only";
+import { Page } from "@bue/shared/page";
 import { Scene } from "@bue/shared/scene";
 import type { BrandContext, Issue } from "@bue/shared/checks";
 import { createClient } from "@/lib/supabase/server";
@@ -41,19 +42,29 @@ export interface VersionRow {
 
 export interface DeliverableView {
   id: string;
+  kind: string;
   status: string;
   spec: { axis?: string; layout?: string; draft?: number; rationale?: string; facts?: { claim: string; source: string }[] };
   versions: VersionRow[];
   latest: VersionRow;
   scene: Scene | null;
+  page: Page | null;
   reviews: ReviewRow[];
+  exports: { id: string; deliverable_version_id: string; format: string; storage_path: string; created_at: string }[];
 }
 
-export async function brandContext(supabase: Supabase, brandId: string): Promise<BrandContext> {
-  const { data } = await supabase.from("brand_assets").select("kind, value").eq("brand_id", brandId);
+export async function brandContext(supabase: Supabase, brandId: string): Promise<BrandContext & { banned: string[] }> {
+  const [{ data }, { data: rules }] = await Promise.all([
+    supabase.from("brand_assets").select("kind, value").eq("brand_id", brandId),
+    supabase.from("brand_rules").select("rule, brand_id").eq("status", "active").eq("kind", "must_not"),
+  ]);
   return {
     colors: (data ?? []).filter((a) => a.kind === "color" && a.value).map((a) => a.value!),
     fonts: (data ?? []).filter((a) => a.kind === "font" && a.value).map((a) => a.value!),
+    // Phrases quoted in 「」 inside the brand's (or the house's) must-not rules.
+    banned: (rules ?? [])
+      .filter((r) => r.brand_id === brandId || r.brand_id === null)
+      .flatMap((r) => [...String(r.rule).matchAll(/「([^」]{1,40})」/g)].map((m) => m[1])),
   };
 }
 
@@ -61,7 +72,7 @@ export async function loadProject(id: string) {
   const supabase = await createClient();
   const { data: project } = await supabase
     .from("projects")
-    .select("id, tenant_id, title, genre, status, due_date, budget_usd, brand_id, clients(name), brands(id, name, tone, photo_direction)")
+    .select("id, tenant_id, title, genre, status, due_date, budget_usd, brand_id, client_id, clients(name), brands(id, name, tone, photo_direction)")
     .eq("id", id)
     .maybeSingle();
   if (!project) return null;
@@ -73,7 +84,7 @@ export async function loadProject(id: string) {
       .select("id, kind, label, storage_path, origin, rights, rights_holder, license, consent_ref, mime, created_at")
       .eq("project_id", id)
       .order("created_at"),
-    supabase.from("deliverables").select("id, status, spec").eq("project_id", id).order("spec->draft"),
+    supabase.from("deliverables").select("id, kind, status, spec").eq("project_id", id).order("spec->draft"),
     brandContext(supabase, project.brand_id),
   ]);
 
@@ -86,6 +97,9 @@ export async function loadProject(id: string) {
         .order("version")
     : { data: [] };
   const versionIds = (versions ?? []).map((v) => v.id);
+  const { data: exportRows } = versionIds.length
+    ? await supabase.from("exports").select("id, deliverable_version_id, format, storage_path, created_at").in("deliverable_version_id", versionIds).order("created_at")
+    : { data: [] };
   const { data: reviews } = versionIds.length
     ? await supabase
         .from("reviews")
@@ -98,15 +112,20 @@ export async function loadProject(id: string) {
     const vs = (versions ?? []).filter((v) => v.deliverable_id === d.id) as (VersionRow & { deliverable_id: string })[];
     if (!vs.length) return [];
     const latest = vs[vs.length - 1];
-    const parsed = Scene.safeParse(latest.document);
+    const doc = latest.document as { schema?: string };
+    const scene = doc?.schema === "page/1" ? null : Scene.safeParse(doc).data ?? null;
+    const page = doc?.schema === "page/1" ? Page.safeParse(doc).data ?? null : null;
     return [
       {
         id: d.id,
+        kind: d.kind,
         status: d.status,
         spec: (d.spec ?? {}) as DeliverableView["spec"],
         versions: vs,
         latest,
-        scene: parsed.success ? parsed.data : null,
+        scene,
+        page,
+        exports: (exportRows ?? []).filter((e) => vs.some((v) => v.id === e.deliverable_version_id)),
         reviews: ((reviews ?? []) as (ReviewRow & { deliverable_version_id: string })[]).filter((r) => r.deliverable_version_id === latest.id),
       },
     ];

@@ -15,7 +15,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <Link href="/inbox">受信箱</Link>
         <Link href="/projects">案件</Link>
         <Link href="/brands">ブランド</Link>
-        <span className="muted">ナレッジ（準備中）</span>
+        <Link href="/knowledge">ナレッジ</Link>
         <span className="muted">素材（準備中）</span>
         <span className="muted">設定（準備中）</span>
         <form action="/auth/signout" method="post">

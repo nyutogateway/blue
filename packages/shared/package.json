@@ -8,7 +8,9 @@
     "./rubric": "./src/rubric.ts",
     "./gateway": "./src/gateway.ts",
     "./checks": "./src/checks.ts",
-    "./render": "./src/render.ts"
+    "./render": "./src/render.ts",
+    "./page": "./src/page.ts",
+    "./render-page": "./src/render-page.ts"
   },
   "dependencies": {
     "zod": "^4.0.0"

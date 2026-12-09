@@ -7,7 +7,7 @@ export const GENRE_LABEL = {
 } as const;
 
 // MVP accepts thumbnails only; the rest are listed so the schema and UI stay in step.
-export const GENRES_ENABLED = ["youtube_thumbnail"] as const;
+export const GENRES_ENABLED = ["youtube_thumbnail", "lp"] as const;
 
 export const STATUS_LABEL: Record<string, string> = {
   draft: "下書き",

@@ -1,0 +1,23 @@
+// Creates a landing page project through the app's form. Usage: node scripts/lp-project-demo.mjs
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? "playwright");
+const base = process.env.BASE_URL ?? "http://localhost:3100";
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+await page.goto(`${base}/login`);
+await page.fill('input[name="email"]', "director@example.com");
+await page.fill('input[name="password"]', "bue-demo-2026");
+await page.click('.panel button[type="submit"]');
+await page.waitForURL(/\/inbox/);
+await page.goto(`${base}/projects/new`);
+await page.selectOption('select[name="genre"]', "lp");
+await page.selectOption('select[name="brandId"]', { index: 1 });
+await page.fill('input[name="title"]', "新NISA はじめての積立講座 申込ページ");
+await page.fill('textarea[name="offer"]', "オンライン講座「はじめての新NISA積立」。90分。参加費3,000円（税込）。毎月第2土曜10:00〜。定員20名。講座中に、参加者自身の証券口座で積立設定まで一緒に行う。録画の見直し配信あり（30日間）。個別銘柄の推奨はしない。講師はチャンネル「マネーの教室」の運営者。");
+await page.fill('input[name="ctaUrl"]', "https://example.com/seminar/apply");
+await page.fill('textarea[name="objective"]', "YouTube視聴者を講座の申し込みにつなげる");
+await page.fill('textarea[name="target"]', "動画を見て興味はあるが、口座開設や設定で止まっている30代の会社員");
+await page.click('main button[type="submit"]');
+await page.waitForURL(/\/projects\/[0-9a-f-]{36}$/);
+console.log(page.url());
+await browser.close();

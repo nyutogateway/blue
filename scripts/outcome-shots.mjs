@@ -1,0 +1,36 @@
+// Records a demo outcome on an approved thumbnail and screenshots the main screens.
+// Usage: node scripts/outcome-shots.mjs <outdir> <thumbProject>/<thumbDeliverable> <lpProject>/<lpDeliverable>
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH ?? "playwright");
+const base = process.env.BASE_URL ?? "http://localhost:3100";
+const [out, thumb, lp] = process.argv.slice(2);
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto(`${base}/login`);
+await page.fill('input[name="email"]', "director@example.com");
+await page.fill('input[name="password"]', "bue-demo-2026");
+await page.click('.panel button[type="submit"]');
+await page.waitForURL(/\/inbox/);
+await page.goto(`${base}/projects/${thumb.replace("/", "/d/")}`);
+await page.selectOption('select[name="metric"]', "ctr");
+await page.fill('input[name="value"]', "6.8");
+await page.fill('input[name="periodStart"]', "2026-12-01");
+await page.fill('input[name="periodEnd"]', "2026-12-07");
+await page.fill('input[name="note"]', "公開後7日間（デモ用の数字）");
+await page.click("text=記録する");
+await page.waitForTimeout(2500);
+await page.reload();
+await page.waitForSelector(".review-grid");
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/thumb-approved.png`, fullPage: true });
+await page.goto(`${base}/projects/${lp.replace("/", "/d/")}`);
+await page.waitForSelector(".review-grid");
+await page.waitForTimeout(4000);
+await page.screenshot({ path: `${out}/lp-approved.png`, fullPage: true });
+await page.goto(`${base}/projects/${lp.split("/")[0]}`);
+await page.waitForTimeout(2000);
+await page.screenshot({ path: `${out}/lp-project.png`, fullPage: true });
+await page.goto(`${base}/knowledge`);
+await page.waitForTimeout(1500);
+await page.screenshot({ path: `${out}/knowledge.png`, fullPage: true });
+await browser.close();

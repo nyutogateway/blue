@@ -14,7 +14,14 @@ const optionalText = z
 
 const NewProject = z.object({
   brandId: z.uuid("ブランドを選んでください"),
-  genre: z.literal("youtube_thumbnail"),
+  genre: z.enum(["youtube_thumbnail", "lp"]),
+  offer: optionalText,
+  ctaUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((v) => v || null)
+    .refine((v) => v === null || /^https:\/\/\S+$/.test(v), "申し込み先は https:// で始まるURLにしてください"),
   title: z.string().trim().min(1, "案件名を入力してください").max(200),
   objective: optionalText,
   target: optionalText,
@@ -38,9 +45,10 @@ export async function createProject(_prev: NewProjectState, form: FormData): Pro
   const session = await requireSession();
   if (!canWrite(session.role)) return { error: "閲覧者は案件を作成できません" };
 
-  const parsed = NewProject.safeParse(Object.fromEntries(form));
+  const parsed = NewProject.safeParse({ offer: "", ctaUrl: "", ...Object.fromEntries(form) });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
   const p = parsed.data;
+  if (p.genre === "lp" && !p.offer) return { error: "何を案内するページかを書いてください" };
 
   const supabase = await createClient();
   const { data: brand } = await supabase.from("brands").select("id, client_id").eq("id", p.brandId).maybeSingle();
@@ -72,7 +80,7 @@ export async function createProject(_prev: NewProjectState, form: FormData): Pro
     content: {
       objective: p.objective,
       target: p.target,
-      videoTitle: p.videoTitle,
+      ...(p.genre === "lp" ? { offer: p.offer, ctaUrl: p.ctaUrl } : { videoTitle: p.videoTitle }),
       competitorChannels: p.competitors?.split(/\s*\n\s*/).filter(Boolean) ?? [],
     },
   });
